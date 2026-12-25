@@ -1,39 +1,55 @@
-# Render Blueprint: New > Blueprint > pick this repo. It creates the database and the website together.
-databases:
-  - name: ds-db
-    plan: free
-    databaseName: digital_solutions
-
+# Render Blueprint for split hosting:
+#   Frontend: Vercel (root dir: frontend)
+#   Backend:  Render Docker web service (this file)
+#   Database: Neon PostgreSQL (paste pooled URL into DATABASE_URL)
 services:
   - type: web
-    name: digital-solutions
+    name: digital-solutions-api
     runtime: docker
     plan: free
-    dockerfilePath: ./Dockerfile
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
     healthCheckPath: /api/health/
     envVars:
       - key: DJANGO_SETTINGS_MODULE
         value: config.settings.prod
       - key: SECRET_KEY
         generateValue: true
+      # Paste your Neon PostgreSQL pooled connection string (?sslmode=require)
       - key: DATABASE_URL
-        fromDatabase:
-          name: ds-db
-          property: connectionString
+        sync: false
       - key: ALLOWED_HOSTS
         value: .onrender.com
+      # Your deployed Vercel URL (no trailing slash), e.g. https://your-app.vercel.app
+      - key: FRONTEND_URL
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: CSRF_TRUSTED_ORIGINS
+        sync: false
+      # Cross-site cookies (Vercel -> Render) require SameSite=None over HTTPS.
+      # If you proxy /api/* through Vercel rewrites (same-origin), change this to Lax.
+      - key: COOKIE_SAMESITE
+        value: "None"
       - key: ADMIN_URL
         value: manage-ds-change-me/
-      # First admin account (created on first start if none exists). Set these in the Render dashboard.
+      # First admin account (created on first start if none exists).
       - key: ADMIN_USERNAME
         sync: false
       - key: ADMIN_EMAIL
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
-      # Email that receives new inquiries and client requests
+      # Email settings (set EMAIL_URL to real SMTP for password reset & notifications)
       - key: CONTACT_NOTIFY_EMAIL
         sync: false
-      # Set to "true" once to load demo content (services, FAQs, sample projects). Then remove it.
+      - key: EMAIL_URL
+        sync: false
+      - key: DEFAULT_FROM_EMAIL
+        sync: false
+      # Payments: keep "sandbox" for demo eSewa/Khalti/Bank checkout until live launch.
+      - key: PAYMENT_MODE
+        value: sandbox
+      # Set to "true" once to load demo content (services, FAQs, sample projects). Then set back to "false".
       - key: SEED_DEMO
         value: "false"
