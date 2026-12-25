@@ -38,10 +38,11 @@ INSTALLED_APPS = [
     "apps.portal",
 ]
 
+
 MIDDLEWARE = [
+    "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
-    "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -49,6 +50,7 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+
 
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
@@ -68,18 +70,11 @@ TEMPLATES = [
     }
 ]
 
-# --- Database: works with Neon PostgreSQL, any DATABASE_URL, or local SQLite ---
-_db_config = env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}")
-_db_host = _db_config.get("HOST", "") or ""
-_is_neon = _db_host.endswith(".neon.tech")
-_is_pooler = "-pooler." in _db_host
-if _is_neon:
-    _db_config.setdefault("OPTIONS", {}).setdefault("sslmode", "require")
-if _is_pooler:
-    _db_config["DISABLE_SERVER_SIDE_CURSORS"] = True
-_db_config["CONN_MAX_AGE"] = env.int("CONN_MAX_AGE", default=0 if _is_pooler else 60)
-_db_config["CONN_HEALTH_CHECKS"] = True
-DATABASES = {"default": _db_config}
+# --- Database: one DATABASE_URL works on every host. SQLite fallback for quick local dev ---
+DATABASES = {
+    "default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}")
+}
+DATABASES["default"]["CONN_MAX_AGE"] = 60
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 AUTH_USER_MODEL = "accounts.User"
@@ -131,10 +126,10 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 MAX_IMAGE_SIZE_MB = 5
 
 # --- CORS / CSRF ---
-FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173").rstrip("/")
-CORS_ALLOWED_ORIGINS = [o.strip().rstrip("/") for o in env.list("CORS_ALLOWED_ORIGINS", default=[FRONTEND_URL]) if o.strip()]
+FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173")
+CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[FRONTEND_URL])
 CORS_ALLOW_CREDENTIALS = True
-CSRF_TRUSTED_ORIGINS = [o.strip().rstrip("/") for o in env.list("CSRF_TRUSTED_ORIGINS", default=[FRONTEND_URL]) if o.strip()]
+CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[FRONTEND_URL])
 
 # --- DRF ---
 REST_FRAMEWORK = {
@@ -174,8 +169,7 @@ SIMPLE_JWT = {
 }
 ACCESS_COOKIE = "ds_access"
 REFRESH_COOKIE = "ds_refresh"
-_samesite = (env("COOKIE_SAMESITE", default="Lax") or "Lax").strip().strip("\"'").lower()
-COOKIE_SAMESITE = _samesite.capitalize() if _samesite in ("lax", "strict", "none") else "Lax"
+COOKIE_SAMESITE = env("COOKIE_SAMESITE", default="Lax")
 COOKIE_SECURE = not DEBUG
 PASSWORD_RESET_TIMEOUT = 3600  # 1 hour
 
