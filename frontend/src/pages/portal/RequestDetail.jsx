@@ -6,6 +6,7 @@ import { api, parseErrors } from "../../api/client";
 import { ErrorState, Loading } from "../../components/States";
 import { StatusChip, fmtDate, npr } from "../../components/Cards";
 import { useToast } from "../../components/Toast";
+import PaymentSection from "./PaymentSection";
 
 const FLOW = [["submitted", "Submitted"], ["in_review", "In review"], ["quoted", "Quote sent"], ["in_progress", "In progress"], ["completed", "Completed"]];
 const time = (d) => new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -64,7 +65,9 @@ export default function RequestDetail() {
       )}
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[1.5fr_1fr]">
-        <section className="flex flex-col rounded-2xl bg-white p-5 sm:p-6" aria-labelledby="conv">
+        <div className="space-y-6">
+          <PaymentSection request={r} />
+          <section className="flex flex-col rounded-2xl bg-white p-5 sm:p-6" aria-labelledby="conv">
           <h3 id="conv" className="text-xl font-extrabold">Conversation</h3>
           <div className="mt-4 max-h-[420px] min-h-[140px] flex-1 space-y-3 overflow-y-auto pr-1" aria-live="polite">
             {msgs.data?.length === 0 && <p className="text-stone">No messages yet. Ask a question or add details for the team below.</p>}
@@ -87,7 +90,8 @@ export default function RequestDetail() {
               <button className="btn btn-dark btn-sm mt-3" disabled={!text.trim() || send.isPending}><Send className="h-4 w-4" /> {send.isPending ? "Sending..." : "Send"}</button>
             </form>
           )}
-        </section>
+          </section>
+        </div>
 
         <aside className="space-y-4">
           {r.quote_amount && (

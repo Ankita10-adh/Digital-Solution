@@ -41,7 +41,12 @@ export default function Login() {
           <input id="u" className="input" autoComplete="username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required />
         </div>
         <div>
-          <label htmlFor="p" className="label">Password</label>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <label htmlFor="p" className="label !mb-0">Password</label>
+            <Link to="/forgot-password" className="text-sm font-medium text-moss underline underline-offset-2">
+              Forgot password?
+            </Link>
+          </div>
           <input id="p" type="password" className="input" autoComplete="current-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
         </div>
         {error && <p className="field-error" role="alert">{error}</p>}

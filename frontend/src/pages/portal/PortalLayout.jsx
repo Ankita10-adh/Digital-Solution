@@ -15,6 +15,7 @@ export default function PortalLayout() {
           <nav className="mt-6 flex gap-7 overflow-x-auto" aria-label="Portal">
             <NavLink to="/portal" end className={tab}>My requests</NavLink>
             <NavLink to="/portal/new" className={tab}>New request</NavLink>
+            <NavLink to="/portal/payments" className={tab}>Payments</NavLink>
             <NavLink to="/portal/profile" className={tab}>Profile</NavLink>
             {isStaff && <NavLink to="/admin" className={tab}>Staff dashboard</NavLink>}
           </nav>

@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import AdminLayout from "./AdminLayout";
 import Dashboard from "./Dashboard";
 import Inquiries from "./Inquiries";
+import AdminPayments from "./Payments";
 import AdminRequests from "./Requests";
 import SiteContent from "./SiteContent";
 import {
@@ -16,6 +17,7 @@ export default function AdminApp() {
       <Route element={<AdminLayout />}>
         <Route index element={<Dashboard />} />
         <Route path="requests" element={<AdminRequests />} />
+        <Route path="payments" element={<AdminPayments />} />
         <Route path="inquiries" element={<Inquiries />} />
         <Route path="posts" element={<PostsAdmin />} />
         <Route path="projects" element={<ProjectsAdmin />} />

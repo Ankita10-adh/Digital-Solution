@@ -1,4 +1,7 @@
+from decimal import Decimal
+
 from django.db import connection
+from django.db.models import Sum
 from django.middleware.csrf import get_token
 from rest_framework import viewsets
 from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
@@ -8,7 +11,7 @@ from rest_framework.views import APIView
 
 from apps.blog.models import BlogPost
 from apps.inquiries.models import Inquiry
-from apps.portal.models import ServiceRequest
+from apps.portal.models import Payment, ServiceRequest
 from apps.portfolio.models import Project
 from apps.services.models import Service
 from apps.team.models import TeamMember
@@ -93,6 +96,9 @@ class DashboardStatsView(APIView):
 
     def get(self, request):
         recent = Inquiry.objects.order_by("-created_at")[:5].values("id", "name", "subject", "status", "created_at")
+        completed_qs = ServiceRequest.objects.filter(status="completed", quote_amount__gt=0).prefetch_related("payments")
+        unpaid_completed = sum(1 for r in completed_qs if r.payment_summary()["payment_status"] != "paid")
+        paid_total = Payment.objects.filter(status=Payment.Status.PAID).aggregate(total=Sum("amount"))["total"] or Decimal("0.00")
         return Response(
             {
                 "services": Service.objects.count(),
@@ -108,6 +114,11 @@ class DashboardStatsView(APIView):
                     "total": ServiceRequest.objects.count(),
                     "new": ServiceRequest.objects.filter(status="submitted").count(),
                     "active": ServiceRequest.objects.filter(status__in=["in_review", "quoted", "in_progress"]).count(),
+                },
+                "payments": {
+                    "pending": Payment.objects.filter(status=Payment.Status.PENDING).count(),
+                    "paid_total": f"{paid_total:.2f}",
+                    "unpaid_completed": unpaid_completed,
                 },
                 "inquiries": {
                     "total": Inquiry.objects.count(),

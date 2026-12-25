@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
+import { npr } from "../components/Cards";
 import { useAuth } from "../context/AuthContext";
 
 const when = (d) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -13,6 +14,7 @@ export default function Dashboard() {
 
   const tiles = [
     [data.requests.new, "new client requests", `${data.requests.active} in progress or quoted`, "/admin/requests"],
+    [data.payments?.pending ?? 0, "pending payments", `${npr(data.payments?.paid_total ?? 0)} collected · ${data.payments?.unpaid_completed ?? 0} unpaid`, "/admin/payments"],
     [data.inquiries.new, "new inquiries", `${data.inquiries.total} in total`, "/admin/inquiries"],
     [data.posts.published, "published posts", `${data.posts.drafts} drafts`, "/admin/posts"],
     [data.projects, "projects", "in the portfolio", "/admin/projects"],

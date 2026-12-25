@@ -297,3 +297,418 @@ class PortalTests(APITestCase):
         a.patch("/api/auth/profile/", {"is_superuser": True}, format="json", HTTP_X_CSRFTOKEN=a.csrf)
         self.alice.refresh_from_db()
         self.assertFalse(self.alice.is_superuser)
+
+
+class PasswordResetTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.user = User.objects.create_user(
+            "alice@x.com", "alice@x.com", "AlicePass12345!", role="customer", first_name="Alice"
+        )
+        self.inactive = User.objects.create_user(
+            "off@x.com", "off@x.com", "OffPass1234567!", role="customer", is_active=False
+        )
+        self.client = APIClient(enforce_csrf_checks=True)
+
+    def _extract_uid_token(self, email_body):
+        import re
+
+        match = re.search(r"/reset-password/([^/\s]+)/([^\s]+)", email_body)
+        self.assertIsNotNone(match, f"No reset URL found in: {email_body}")
+        return match.group(1), match.group(2)
+
+    def test_request_sends_reset_email_and_hides_account_existence(self):
+        r = self.client.post("/api/auth/password-reset/", {"email": "ALICE@x.com"}, format="json")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        uid, token = self._extract_uid_token(mail.outbox[0].body)
+        self.assertTrue(uid and token)
+
+        # Unknown and inactive accounts get the exact same 200 response with no email sent
+        r_unknown = self.client.post("/api/auth/password-reset/", {"email": "nobody@x.com"}, format="json")
+        r_inactive = self.client.post("/api/auth/password-reset/", {"email": "off@x.com"}, format="json")
+        self.assertEqual(r_unknown.status_code, 200)
+        self.assertEqual(r_inactive.status_code, 200)
+        self.assertEqual(r.json(), r_unknown.json())
+        self.assertEqual(r.json(), r_inactive.json())
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_request_validates_email_format(self):
+        r = self.client.post("/api/auth/password-reset/", {"email": "not-an-email"}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("email", r.json())
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_validate_and_confirm_reset_full_flow(self):
+        # User starts signed in with an active refresh cookie
+        c = client_for("alice@x.com", "AlicePass12345!")
+        old_refresh = c.cookies["ds_refresh"].value
+
+        # Request reset link
+        self.assertEqual(self.client.post("/api/auth/password-reset/", {"email": "alice@x.com"}, format="json").status_code, 200)
+        uid, token = self._extract_uid_token(mail.outbox[0].body)
+
+        # Token validates cleanly
+        v = self.client.post("/api/auth/password-reset/validate/", {"uid": uid, "token": token}, format="json")
+        self.assertEqual(v.status_code, 200)
+        self.assertEqual(v.json(), {"valid": True})
+
+        # Confirm with a weak password fails on new_password and leaves token usable
+        weak = self.client.post(
+            "/api/auth/password-reset/confirm/",
+            {"uid": uid, "token": token, "new_password": "123"},
+            format="json",
+        )
+        self.assertEqual(weak.status_code, 400)
+        self.assertIn("new_password", weak.json())
+
+        # Confirm with a valid strong password succeeds, clears cookies, sends alert email
+        ok = c.post(
+            "/api/auth/password-reset/confirm/",
+            {"uid": uid, "token": token, "new_password": "NewStrongPass987!"},
+            format="json",
+            HTTP_X_CSRFTOKEN=c.csrf,
+        )
+        self.assertEqual(ok.status_code, 200, ok.content)
+        self.assertEqual(ok.cookies["ds_access"].value, "")
+        self.assertEqual(len(mail.outbox), 2)
+        self.assertIn("password was changed", mail.outbox[1].subject.lower())
+
+        # Old refresh token is blacklisted (all sessions revoked)
+        c.cookies["ds_refresh"] = old_refresh
+        self.assertEqual(c.post("/api/auth/refresh/", format="json").status_code, 401)
+
+        # Token cannot be replayed
+        replay = self.client.post(
+            "/api/auth/password-reset/confirm/",
+            {"uid": uid, "token": token, "new_password": "AnotherStrongPass1!"},
+            format="json",
+        )
+        self.assertEqual(replay.status_code, 400)
+        self.assertEqual(
+            self.client.post("/api/auth/password-reset/validate/", {"uid": uid, "token": token}, format="json").status_code,
+            400,
+        )
+
+        # Old password rejected, new password works
+        self.assertEqual(
+            self.client.post("/api/auth/login/", {"username": "alice@x.com", "password": "AlicePass12345!"}, format="json").status_code,
+            401,
+        )
+        self.assertEqual(
+            self.client.post("/api/auth/login/", {"username": "alice@x.com", "password": "NewStrongPass987!"}, format="json").status_code,
+            200,
+        )
+
+    def test_invalid_token_cannot_probe_password_rules(self):
+        from django.utils.encoding import force_bytes
+        from django.utils.http import urlsafe_base64_encode
+
+        uid = urlsafe_base64_encode(force_bytes(self.user.pk))
+        r = self.client.post(
+            "/api/auth/password-reset/confirm/",
+            {"uid": uid, "token": "bad-token", "new_password": "123"},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("detail", r.json())
+        self.assertNotIn("new_password", r.json())
+
+    @override_settings(PASSWORD_RESET_TIMEOUT=-1)
+    def test_expired_token_rejected(self):
+        self.client.post("/api/auth/password-reset/", {"email": "alice@x.com"}, format="json")
+        uid, token = self._extract_uid_token(mail.outbox[0].body)
+        self.assertEqual(
+            self.client.post("/api/auth/password-reset/validate/", {"uid": uid, "token": token}, format="json").status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/auth/password-reset/confirm/",
+                {"uid": uid, "token": token, "new_password": "NewStrongPass987!"},
+                format="json",
+            ).status_code,
+            400,
+        )
+
+    def test_password_reset_request_rate_limited(self):
+        codes = [
+            self.client.post("/api/auth/password-reset/", {"email": "nobody@x.com"}, format="json").status_code
+            for _ in range(7)
+        ]
+        self.assertIn(429, codes)
+
+
+# ------------------------- payments (sandbox + manual) -------------------------
+from apps.portal.models import Payment  # noqa: E402
+
+
+class PaymentTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.staff = User.objects.create_user("staff", "staff@x.com", "StaffPass12345!", role="editor", first_name="Sita")
+        self.alice = User.objects.create_user("alice@x.com", "alice@x.com", "AlicePass12345!", role="customer", first_name="Alice")
+        self.bob = User.objects.create_user("bob@x.com", "bob@x.com", "BobPass1234567!", role="customer", first_name="Bob")
+        self.req = ServiceRequest.objects.create(
+            customer=self.alice,
+            title="Website redesign",
+            description="Complete redesign of our company website with five pages.",
+            status="completed",
+            quote_amount="100000.00",
+        )
+
+    def _post(self, c, url, data, fmt="json"):
+        return c.post(url, data, format=fmt, HTTP_X_CSRFTOKEN=c.csrf)
+
+    def test_cannot_pay_before_completed_or_without_quote(self):
+        a = client_for("alice@x.com", "AlicePass12345!")
+        self.req.status = "in_progress"
+        self.req.save(update_fields=["status"])
+        r = self._post(a, f"/api/portal/requests/{self.req.id}/payments/", {"method": "esewa", "kind": "full"})
+        self.assertEqual(r.status_code, 400)
+
+        self.req.status = "completed"
+        self.req.quote_amount = None
+        self.req.save(update_fields=["status", "quote_amount"])
+        r = self._post(a, f"/api/portal/requests/{self.req.id}/payments/", {"method": "esewa", "kind": "full"})
+        self.assertEqual(r.status_code, 400)
+
+    def test_esewa_and_khalti_sandbox_partial_then_full_flow(self):
+        a = client_for("alice@x.com", "AlicePass12345!")
+
+        # Partial payment via eSewa sandbox
+        r = self._post(
+            a,
+            f"/api/portal/requests/{self.req.id}/payments/",
+            {"method": "esewa", "kind": "partial", "amount": "40000"},
+        )
+        self.assertEqual(r.status_code, 201, r.content)
+        pay_id = r.json()["payment"]["id"]
+        self.assertTrue(r.json()["payment"]["is_sandbox"])
+        self.assertEqual(r.json()["payment"]["status"], "pending")
+        self.assertEqual(r.json()["sandbox"]["gateway"], "esewa")
+
+        # Complete sandbox payment -> partial
+        done = self._post(
+            a,
+            f"/api/portal/requests/{self.req.id}/payments/{pay_id}/sandbox-complete/",
+            {"outcome": "success"},
+        )
+        self.assertEqual(done.status_code, 200, done.content)
+        self.assertEqual(done.json()["payment"]["status"], "paid")
+        self.assertEqual(done.json()["payment_summary"]["payment_status"], "partial")
+        self.assertEqual(done.json()["payment_summary"]["balance_due"], "60000.00")
+
+        # Cannot replay sandbox-complete
+        replay = self._post(
+            a,
+            f"/api/portal/requests/{self.req.id}/payments/{pay_id}/sandbox-complete/",
+            {"outcome": "failed"},
+        )
+        self.assertEqual(replay.status_code, 400)
+
+        # Failed Khalti sandbox attempt leaves balance intact
+        rk = self._post(
+            a,
+            f"/api/portal/requests/{self.req.id}/payments/",
+            {"method": "khalti", "kind": "partial", "amount": "60000"},
+        )
+        self.assertEqual(rk.status_code, 201, rk.content)
+        kid = rk.json()["payment"]["id"]
+        fail = self._post(
+            a,
+            f"/api/portal/requests/{self.req.id}/payments/{kid}/sandbox-complete/",
+            {"outcome": "failed"},
+        )
+        self.assertEqual(fail.status_code, 200)
+        self.assertEqual(fail.json()["payment"]["status"], "failed")
+        self.assertEqual(fail.json()["payment_summary"]["available_to_pay"], "60000.00")
+
+        # Final full payment covers exact remaining balance
+        rf = self._post(a, f"/api/portal/requests/{self.req.id}/payments/", {"method": "khalti", "kind": "full"})
+        self.assertEqual(rf.status_code, 201, rf.content)
+        self.assertEqual(rf.json()["payment"]["amount"], "60000.00")
+        fid = rf.json()["payment"]["id"]
+        paid = self._post(
+            a,
+            f"/api/portal/requests/{self.req.id}/payments/{fid}/sandbox-complete/",
+            {"outcome": "success"},
+        )
+        self.assertEqual(paid.status_code, 200)
+        self.assertEqual(paid.json()["payment_summary"]["payment_status"], "paid")
+        self.assertEqual(paid.json()["payment_summary"]["balance_due"], "0.00")
+        self.assertFalse(paid.json()["payment_summary"]["can_pay"])
+
+    def test_bank_transfer_receipt_and_admin_verify_and_reject(self):
+        a = client_for("alice@x.com", "AlicePass12345!")
+        s = client_for("staff", "StaffPass12345!")
+
+        # Corrupt receipt rejected
+        bad_file = SimpleUploadedFile("fake.png", b"not an image", content_type="image/png")
+        bad = self._post(
+            a,
+            f"/api/portal/requests/{self.req.id}/payments/",
+            {"method": "bank_transfer", "kind": "partial", "amount": "50000", "receipt": bad_file},
+            fmt="multipart",
+        )
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn("receipt", bad.json())
+
+        # Valid bank transfer with receipt photo
+        ok = self._post(
+            a,
+            f"/api/portal/requests/{self.req.id}/payments/",
+            {
+                "method": "bank_transfer",
+                "kind": "partial",
+                "amount": "50000",
+                "transaction_id": "NICA-12345",
+                "customer_note": "Deposited from mobile banking",
+                "receipt": make_image(name="slip.png"),
+            },
+            fmt="multipart",
+        )
+        self.assertEqual(ok.status_code, 201, ok.content)
+        pid = ok.json()["payment"]["id"]
+        self.assertIsNotNone(ok.json()["payment"]["receipt"])
+        self.assertEqual(ok.json()["payment_summary"]["payment_status"], "pending_verification")
+        self.assertEqual(ok.json()["payment_summary"]["available_to_pay"], "50000.00")
+
+        # Cannot overpay remaining available balance while pending
+        over = self._post(
+            a,
+            f"/api/portal/requests/{self.req.id}/payments/",
+            {"method": "cash", "kind": "partial", "amount": "60000"},
+        )
+        self.assertEqual(over.status_code, 400)
+        self.assertIn("amount", over.json())
+
+        # Admin sees payment and approves it
+        listing = s.get("/api/admin/payments/?status=pending").json()
+        self.assertEqual(listing["count"], 1)
+        stats = s.get("/api/admin/dashboard-stats/").json()
+        self.assertEqual(stats["payments"]["pending"], 1)
+        self.assertEqual(stats["payments"]["unpaid_completed"], 1)
+
+        approved = self._post(
+            s,
+            f"/api/admin/payments/{pid}/verify/",
+            {"action": "approve", "admin_note": "Confirmed in bank statement"},
+        )
+        self.assertEqual(approved.status_code, 200, approved.content)
+        self.assertEqual(approved.json()["status"], "paid")
+        self.assertEqual(approved.json()["request_payment_summary"]["payment_status"], "partial")
+
+        # Cash payment rejected -> balance remains payable
+        cash = self._post(
+            a,
+            f"/api/portal/requests/{self.req.id}/payments/",
+            {"method": "cash", "kind": "full"},
+        )
+        cid = cash.json()["payment"]["id"]
+        rejected = self._post(
+            s,
+            f"/api/admin/payments/{cid}/verify/",
+            {"action": "reject", "admin_note": "Cash not yet received"},
+        )
+        self.assertEqual(rejected.status_code, 200)
+        self.assertEqual(rejected.json()["status"], "rejected")
+        self.assertEqual(rejected.json()["request_payment_summary"]["available_to_pay"], "50000.00")
+
+        # Dashboard paid_total reflects only approved payment
+        stats2 = s.get("/api/admin/dashboard-stats/").json()
+        self.assertEqual(stats2["payments"]["pending"], 0)
+        self.assertEqual(stats2["payments"]["paid_total"], "50000.00")
+
+    def test_payment_isolation_and_permissions(self):
+        a = client_for("alice@x.com", "AlicePass12345!")
+        b = client_for("bob@x.com", "BobPass1234567!")
+        pid = self._post(a, f"/api/portal/requests/{self.req.id}/payments/", {"method": "esewa", "kind": "full"}).json()["payment"]["id"]
+
+        self.assertEqual(b.get(f"/api/portal/requests/{self.req.id}/payments/").status_code, 404)
+        self.assertEqual(self._post(b, f"/api/portal/requests/{self.req.id}/payments/", {"method": "cash", "kind": "full"}).status_code, 404)
+        self.assertEqual(self._post(b, f"/api/portal/requests/{self.req.id}/payments/{pid}/sandbox-complete/", {"outcome": "success"}).status_code, 404)
+        self.assertEqual(a.get("/api/admin/payments/").status_code, 403)
+        self.assertEqual(self._post(a, f"/api/admin/payments/{pid}/verify/", {"action": "approve"}).status_code, 403)
+
+    @override_settings(PAYMENT_MODE="live")
+    def test_live_mode_blocks_sandbox_shortcuts(self):
+        a = client_for("alice@x.com", "AlicePass12345!")
+        r = self._post(a, f"/api/portal/requests/{self.req.id}/payments/", {"method": "esewa", "kind": "full"})
+        self.assertEqual(r.status_code, 503)
+
+        p = Payment.objects.create(
+            request=self.req, customer=self.alice, method="esewa", kind="full", amount="100000.00", is_sandbox=True
+        )
+        blocked = self._post(
+            a,
+            f"/api/portal/requests/{self.req.id}/payments/{p.id}/sandbox-complete/",
+            {"outcome": "success"},
+        )
+        self.assertEqual(blocked.status_code, 400)
+
+        # Manual bank transfer still works in live mode (stays pending for admin verification)
+        p.status = Payment.Status.FAILED
+        p.save(update_fields=["status"])
+        bt = self._post(a, f"/api/portal/requests/{self.req.id}/payments/", {"method": "bank_transfer", "kind": "partial", "amount": "20000"})
+        self.assertEqual(bt.status_code, 201, bt.content)
+        self.assertEqual(bt.json()["payment"]["status"], "pending")
+        self.assertFalse(bt.json()["payment"]["is_sandbox"])
+        self.assertNotIn("sandbox", bt.json())
+
+    def test_client_payments_dashboard_bank_sandbox_and_receipt_upload(self):
+        a = client_for("alice@x.com", "AlicePass12345!")
+        b = client_for("bob@x.com", "BobPass1234567!")
+
+        # Initiate sandbox bank transfer -> returns demo bank details & can_keep_pending
+        bt = self._post(
+            a,
+            f"/api/portal/requests/{self.req.id}/payments/",
+            {"method": "bank_transfer", "kind": "partial", "amount": "30000"},
+        )
+        self.assertEqual(bt.status_code, 201, bt.content)
+        self.assertTrue(bt.json()["sandbox"]["can_keep_pending"])
+        self.assertIn("bank_details", bt.json()["sandbox"])
+        pid = bt.json()["payment"]["id"]
+
+        # Upload receipt photo afterwards
+        up = self._post(
+            a,
+            f"/api/portal/requests/{self.req.id}/payments/{pid}/receipt/",
+            {"receipt": make_image(name="later_slip.png")},
+            fmt="multipart",
+        )
+        self.assertEqual(up.status_code, 200, up.content)
+        self.assertIsNotNone(up.json()["receipt"])
+
+        # Another customer cannot upload a receipt to Alice's payment
+        self.assertEqual(
+            self._post(
+                b,
+                f"/api/portal/requests/{self.req.id}/payments/{pid}/receipt/",
+                {"receipt": make_image(name="bad.png")},
+                fmt="multipart",
+            ).status_code,
+            404,
+        )
+
+        # Complete sandbox bank transfer
+        done = self._post(
+            a,
+            f"/api/portal/requests/{self.req.id}/payments/{pid}/sandbox-complete/",
+            {"outcome": "success"},
+        )
+        self.assertEqual(done.status_code, 200, done.content)
+        self.assertEqual(done.json()["payment"]["status"], "paid")
+
+        # Client payments overview (/api/portal/payments/) is scoped strictly to own payments
+        a_list = a.get("/api/portal/payments/").json()
+        self.assertEqual(a_list["payment_mode"], "sandbox")
+        self.assertIsNotNone(a_list["bank_details"])
+        self.assertEqual(a_list["totals"]["paid_total"], "30000.00")
+        self.assertEqual(a_list["totals"]["balance_due"], "70000.00")
+        self.assertEqual(len(a_list["results"]), 1)
+
+        b_list = b.get("/api/portal/payments/").json()
+        self.assertEqual(b_list["results"], [])
+        self.assertEqual(b_list["totals"]["paid_total"], "0.00")

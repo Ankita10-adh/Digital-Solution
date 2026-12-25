@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Send, X } from "lucide-react";
+import { CheckCircle2, Send, X, XCircle } from "lucide-react";
 import { api, parseErrors } from "../api/client";
 import { listOf } from "../api/hooks";
 import Pagination from "../components/Pagination";
-import { StatusChip, fmtDate } from "../components/Cards";
+import { StatusChip, fmtDate, npr } from "../components/Cards";
+import {
+  PaymentChip, PaymentMethodIcon, PaymentSummaryBar, ReceiptModal, ReceiptThumb, SandboxBadge,
+} from "../components/PaymentUI";
 import { useToast } from "../components/Toast";
 
 const STATUSES = [["submitted", "Submitted"], ["in_review", "In review"], ["quoted", "Quote sent"], ["in_progress", "In progress"], ["completed", "Completed"], ["cancelled", "Cancelled"]];
@@ -32,16 +35,28 @@ export default function AdminRequests() {
         <input className="input w-64" placeholder="Search reference, title or customer" aria-label="Search requests" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
       </div>
       <div className="mt-4 overflow-x-auto rounded-lg border border-mist bg-white">
-        <table className="w-full min-w-[720px] text-left text-sm">
-          <thead className="border-b border-mist bg-paper text-stone"><tr>{["Request", "Customer", "Status", "Assigned", "Updated"].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
+        <table className="w-full min-w-[820px] text-left text-sm">
+          <thead className="border-b border-mist bg-paper text-stone"><tr>{["Request", "Customer", "Status", "Payment", "Assigned", "Updated"].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
           <tbody>
-            {list.isLoading && <tr><td colSpan={5} className="px-3 py-6 text-stone">Loading...</td></tr>}
-            {list.data && rows.length === 0 && <tr><td colSpan={5} className="px-3 py-8 text-stone">No requests here yet. They appear when a customer submits one from the portal.</td></tr>}
+            {list.isLoading && <tr><td colSpan={6} className="px-3 py-6 text-stone">Loading...</td></tr>}
+            {list.data && rows.length === 0 && <tr><td colSpan={6} className="px-3 py-8 text-stone">No requests here yet. They appear when a customer submits one from the portal.</td></tr>}
             {rows.map((r) => (
               <tr key={r.id} onClick={() => setOpenId(r.id)} className="cursor-pointer border-b border-mist last:border-0 hover:bg-paper/60">
                 <td className="px-3 py-2"><button className="text-left font-medium" onClick={(e) => { e.stopPropagation(); setOpenId(r.id); }}>{r.title}</button><div className="text-xs text-stone">{r.reference}{r.service_name ? `, ${r.service_name}` : ""}</div></td>
                 <td className="px-3 py-2">{r.customer_name}<div className="text-xs text-stone">{r.customer_email}</div></td>
                 <td className="px-3 py-2"><StatusChip status={r.status} label={r.status_label} /></td>
+                <td className="px-3 py-2">
+                  {r.payment_summary && r.payment_summary.payment_status !== "not_quoted" ? (
+                    <div>
+                      <PaymentChip status={r.payment_summary.payment_status} label={r.payment_summary.payment_status_label} />
+                      <div className="mt-0.5 text-[11px] text-stone">
+                        {npr(r.payment_summary.paid_total)} / {npr(r.payment_summary.quote_amount)}
+                      </div>
+                    </div>
+                  ) : (
+                    <span className="text-xs text-stone">No quote</span>
+                  )}
+                </td>
                 <td className="px-3 py-2 text-stone">{r.assigned_to_name || "Unassigned"}</td>
                 <td className="px-3 py-2 text-stone">{fmtDate(r.updated_at)}</td>
               </tr>
@@ -61,15 +76,27 @@ function Drawer({ id, onClose }) {
   const req = useQuery({ queryKey: ["admin", "request", id], queryFn: () => api.get(`/admin/requests/${id}/`).then((r) => r.data) });
   const staff = useQuery({ queryKey: ["admin", "staff"], queryFn: () => api.get("/admin/staff/").then((r) => r.data) });
   const msgs = useQuery({ queryKey: ["admin", "request-messages", id], queryFn: () => api.get(`/admin/requests/${id}/messages/`).then((r) => r.data), refetchInterval: 15000 });
+  const payments = useQuery({ queryKey: ["admin", "request-payments", id], queryFn: () => api.get(`/admin/requests/${id}/payments/`).then((r) => r.data) });
   const [form, setForm] = useState(null);
   const [errors, setErrors] = useState({});
   const [text, setText] = useState("");
   const [internal, setInternal] = useState(false);
+  const [viewReceipt, setViewReceipt] = useState(null);
+  const [adminNotes, setAdminNotes] = useState({});
 
   useEffect(() => { if (req.data && !form) setForm({ status: req.data.status, assigned_to: req.data.assigned_to ?? "", quote_amount: req.data.quote_amount ?? "", quote_note: req.data.quote_note || "" }); }, [req.data, form]);
   useEffect(() => { const k = (e) => e.key === "Escape" && onClose(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
 
-  const refresh = () => { qc.invalidateQueries({ queryKey: ["admin", "requests"] }); qc.invalidateQueries({ queryKey: ["admin", "request", id] }); qc.invalidateQueries({ queryKey: ["admin", "stats"] }); };
+  const refresh = () => { qc.invalidateQueries({ queryKey: ["admin", "requests"] }); qc.invalidateQueries({ queryKey: ["admin", "request", id] }); qc.invalidateQueries({ queryKey: ["admin", "request-payments", id] }); qc.invalidateQueries({ queryKey: ["admin", "payments"] }); qc.invalidateQueries({ queryKey: ["admin", "stats"] }); };
+  const verifyPay = useMutation({
+    mutationFn: ({ paymentId, action }) => api.post(`/admin/payments/${paymentId}/verify/`, { action, admin_note: adminNotes[paymentId] || "" }),
+    onSuccess: (_data, vars) => {
+      toast(vars.action === "approve" ? "Payment marked as paid" : "Payment rejected");
+      setAdminNotes((prev) => ({ ...prev, [vars.paymentId]: "" }));
+      refresh();
+    },
+    onError: (e) => toast(parseErrors(e)._general || "Couldn't verify payment", "err"),
+  });
   const save = useMutation({
     mutationFn: () => api.patch(`/admin/requests/${id}/`, { status: form.status, assigned_to: form.assigned_to || null, quote_amount: form.quote_amount === "" ? null : form.quote_amount, quote_note: form.quote_note }),
     onSuccess: () => { toast("Request updated"); setErrors({}); refresh(); },
@@ -129,6 +156,80 @@ function Drawer({ id, onClose }) {
               <button className="btn btn-dark btn-sm" onClick={() => save.mutate()} disabled={save.isPending}>{save.isPending ? "Saving..." : "Save changes"}</button>
             </fieldset>
 
+            {r.payment_summary && (r.payment_summary.payment_status !== "not_quoted" || (payments.data?.length || 0) > 0) && (
+              <section className="space-y-3 rounded-lg border border-mist bg-white p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-lg font-bold">Payments</h3>
+                  <PaymentChip status={r.payment_summary.payment_status} label={r.payment_summary.payment_status_label} />
+                </div>
+                <PaymentSummaryBar summary={r.payment_summary} />
+                <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                  <div><span className="text-stone">Quote</span><p className="font-bold">{r.payment_summary.quote_amount ? npr(r.payment_summary.quote_amount) : "—"}</p></div>
+                  <div><span className="text-stone">Paid</span><p className="font-bold text-moss">{npr(r.payment_summary.paid_total)}</p></div>
+                  <div><span className="text-stone">Pending</span><p className="font-bold text-[#3A2A6B]">{npr(r.payment_summary.pending_total)}</p></div>
+                  <div><span className="text-stone">Balance</span><p className="font-bold">{npr(r.payment_summary.balance_due)}</p></div>
+                </div>
+                {payments.data?.length === 0 && (
+                  <p className="text-sm text-stone">No payments submitted yet.</p>
+                )}
+                <ul className="space-y-2.5">
+                  {payments.data?.map((p) => (
+                    <li key={p.id} className="rounded-lg border border-mist bg-paper/60 p-3 text-sm">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p className="flex flex-wrap items-center gap-1.5 font-bold">
+                            <PaymentMethodIcon method={p.method} className="h-3.5 w-3.5 text-moss" />
+                            {p.method_label} <span className="font-normal text-stone">· {p.kind_label}</span>
+                            {p.is_sandbox && <SandboxBadge />}
+                          </p>
+                          <p className="text-xs text-stone">
+                            {p.reference} · {time(p.paid_at || p.created_at)}{p.transaction_id ? ` · Txn: ${p.transaction_id}` : ""}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold">{npr(p.amount)}</span>
+                          <PaymentChip status={p.status} label={p.status_label} />
+                        </div>
+                      </div>
+                      {p.customer_note && <p className="mt-1.5 text-xs text-night/80">{p.customer_note}</p>}
+                      {p.admin_note && <p className="mt-1 text-xs text-stone"><strong>Admin note:</strong> {p.admin_note}</p>}
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <ReceiptThumb url={p.receipt} reference={p.reference} onOpen={(url, ref) => setViewReceipt({ url, ref })} />
+                      </div>
+                      {p.status === "pending" && (
+                        <div className="mt-2.5 space-y-2 border-t border-mist pt-2.5">
+                          <input
+                            className="input text-xs"
+                            placeholder="Optional verification note for customer"
+                            value={adminNotes[p.id] || ""}
+                            onChange={(e) => setAdminNotes((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                          />
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              className="btn btn-dark btn-sm"
+                              disabled={verifyPay.isPending}
+                              onClick={() => verifyPay.mutate({ paymentId: p.id, action: "approve" })}
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" /> Approve (Mark Paid)
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              disabled={verifyPay.isPending}
+                              onClick={() => verifyPay.mutate({ paymentId: p.id, action: "reject" })}
+                            >
+                              <XCircle className="h-3.5 w-3.5" /> Reject
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
             <section>
               <h3 className="text-lg font-bold">Conversation</h3>
               <div className="mt-3 space-y-2.5">
@@ -152,6 +253,9 @@ function Drawer({ id, onClose }) {
           </div>
         )}
       </aside>
+      {viewReceipt && (
+        <ReceiptModal url={viewReceipt.url} reference={viewReceipt.ref} onClose={() => setViewReceipt(null)} />
+      )}
     </div>
   );
 }

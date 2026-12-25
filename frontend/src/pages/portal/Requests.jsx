@@ -4,6 +4,7 @@ import { ArrowRight, MessageSquare, Plus } from "lucide-react";
 import { useGet } from "../../api/hooks";
 import { Loading, ErrorState } from "../../components/States";
 import { StatusChip, fmtDate } from "../../components/Cards";
+import { PaymentChip } from "../../components/PaymentUI";
 
 const FILTERS = [["", "All"], ["submitted", "Submitted"], ["in_review", "In review"], ["quoted", "Quote sent"], ["in_progress", "In progress"], ["completed", "Completed"]];
 
@@ -43,7 +44,12 @@ export default function Requests() {
                   {r.message_count > 0 && <span className="inline-flex items-center gap-1"><MessageSquare className="h-3.5 w-3.5" /> {r.message_count}</span>}
                 </p>
               </div>
-              <StatusChip status={r.status} label={r.status_label} />
+              <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                {r.payment_summary && r.payment_summary.payment_status !== "not_quoted" && (r.status === "completed" || r.payment_summary.payment_status !== "unpaid") && (
+                  <PaymentChip status={r.payment_summary.payment_status} label={r.payment_summary.payment_status_label} />
+                )}
+                <StatusChip status={r.status} label={r.status_label} />
+              </div>
             </Link>
           </li>
         ))}

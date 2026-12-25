@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, parseErrors } from "../../api/client";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../components/Toast";
@@ -53,6 +53,12 @@ export default function Profile() {
         {f(pw, setPw, pwErr, "new_password", "New password", { type: "password", autoComplete: "new-password" })}
         {pwErr._general && <p className="field-error">{pwErr._general}</p>}
         <button className="btn btn-dark" disabled={!pw.old_password || !pw.new_password}>Update password</button>
+        <p className="text-sm text-stone">
+          Forgot your current password?{" "}
+          <Link to="/forgot-password" className="font-bold text-moss underline underline-offset-2">
+            Reset it by email
+          </Link>
+        </p>
       </form>
     </div>
   );

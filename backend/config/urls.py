@@ -30,6 +30,7 @@ public.register("faqs", core.PublicFAQViewSet, basename="faqs")
 
 portal_router = SimpleRouter()
 portal_router.register("requests", portal.CustomerRequestViewSet, basename="portal-requests")
+portal_router.register("payments", portal.CustomerPaymentViewSet, basename="portal-payments")
 
 dash = SimpleRouter()
 dash.register("services", svc.AdminServiceViewSet, basename="admin-services")
@@ -46,6 +47,7 @@ dash.register("inquiries", inq.AdminInquiryViewSet, basename="admin-inquiries")
 dash.register("values", core.AdminValueViewSet, basename="admin-values")
 dash.register("users", acc.UserViewSet, basename="admin-users")
 dash.register("requests", portal.AdminRequestViewSet, basename="admin-requests")
+dash.register("payments", portal.AdminPaymentViewSet, basename="admin-payments")
 dash.register("staff", portal.StaffListViewSet, basename="admin-staff")
 dash.register("faqs", core.AdminFAQViewSet, basename="admin-faqs")
 dash.register("stats", core.AdminStatViewSet, basename="admin-stats")
@@ -61,6 +63,9 @@ urlpatterns = [
     path("api/auth/logout/", acc.LogoutView.as_view()),
     path("api/auth/me/", acc.MeView.as_view()),
     path("api/auth/change-password/", acc.ChangePasswordView.as_view()),
+    path("api/auth/password-reset/", acc.PasswordResetRequestView.as_view()),
+    path("api/auth/password-reset/validate/", acc.PasswordResetValidateView.as_view()),
+    path("api/auth/password-reset/confirm/", acc.PasswordResetConfirmView.as_view()),
     path("api/settings/", core.PublicSettingsView.as_view()),
     path("api/contact/", inq.ContactView.as_view()),
     path("api/admin/settings/", core.AdminSettingsView.as_view()),

@@ -3,7 +3,7 @@ import { Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Helmet } from "react-helmet-async";
 import {
-  Briefcase, ClipboardList, ExternalLink, FileText, Inbox, LayoutDashboard, Layers, LogOut, Menu, Quote, Settings, Tags, Users, UserSquare2, X,
+  Briefcase, ClipboardList, CreditCard, ExternalLink, FileText, Inbox, LayoutDashboard, Layers, LogOut, Menu, Quote, Settings, Tags, Users, UserSquare2, X,
 } from "lucide-react";
 import { api } from "../api/client";
 import { useAuth } from "../context/AuthContext";
@@ -21,6 +21,7 @@ export default function AdminLayout() {
   const items = [
     ["/admin", "Dashboard", LayoutDashboard, true],
     ["/admin/requests", "Client requests", ClipboardList, false, stats.data?.requests?.new],
+    ["/admin/payments", "Payments", CreditCard, false, stats.data?.payments?.pending],
     ["/admin/inquiries", "Inquiries", Inbox, false, stats.data?.inquiries?.new],
     ["/admin/posts", "Blog posts", FileText],
     ["/admin/projects", "Projects", Briefcase],

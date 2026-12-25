@@ -149,6 +149,8 @@ REST_FRAMEWORK = {
         "register": "10/hour",
         "contact": "5/hour",
         "portal_write": "60/hour",
+        "password_reset": "5/hour",
+        "password_reset_confirm": "15/hour",
     },
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
@@ -167,6 +169,7 @@ ACCESS_COOKIE = "ds_access"
 REFRESH_COOKIE = "ds_refresh"
 COOKIE_SAMESITE = env("COOKIE_SAMESITE", default="Lax")
 COOKIE_SECURE = not DEBUG
+PASSWORD_RESET_TIMEOUT = 3600  # 1 hour
 
 # --- Email / contact form ---
 EMAIL_CONFIG = env.email("EMAIL_URL", default="consolemail://")
@@ -174,6 +177,14 @@ vars().update(EMAIL_CONFIG)
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="Digital Solutions <no-reply@example.com>")
 CONTACT_NOTIFY_EMAIL = env("CONTACT_NOTIFY_EMAIL", default="")
 TURNSTILE_SECRET_KEY = env("TURNSTILE_SECRET_KEY", default="")
+
+# --- Payments: "sandbox" for demo checkout, switch to "live" when real keys are ready ---
+PAYMENT_MODE = env("PAYMENT_MODE", default="sandbox")
+ESEWA_PRODUCT_CODE = env("ESEWA_PRODUCT_CODE", default="EPAYTEST")
+ESEWA_SECRET_KEY = env("ESEWA_SECRET_KEY", default="")
+ESEWA_BASE_URL = env("ESEWA_BASE_URL", default="https://rc-epay.esewa.com.np")
+KHALTI_SECRET_KEY = env("KHALTI_SECRET_KEY", default="")
+KHALTI_BASE_URL = env("KHALTI_BASE_URL", default="https://a.khalti.com/api/v2")
 
 LOGGING = {
     "version": 1,

@@ -1,4 +1,7 @@
 from django.conf import settings
+from django.contrib.auth.tokens import default_token_generator
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
 from rest_framework import status, viewsets
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -6,15 +9,17 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.throttling import ScopedRateThrottle
 
-from apps.core.notify import send_welcome
+from apps.core.notify import send_password_changed, send_password_reset, send_welcome
 
 from apps.core.permissions import IsAdminRole, IsDashboardUser
 
 from .serializers import (
-    ChangePasswordSerializer, ProfileSerializer, RegisterSerializer, UserCreateSerializer, UserSerializer,
+    ChangePasswordSerializer, PasswordResetConfirmSerializer, PasswordResetRequestSerializer,
+    PasswordResetTokenSerializer, ProfileSerializer, RegisterSerializer, UserCreateSerializer, UserSerializer,
 )
 from django.contrib.auth import get_user_model
 
@@ -156,6 +161,63 @@ class ChangePasswordView(APIView):
             except TokenError:
                 pass
         response = Response({"detail": "Password updated. Please log in again."})
+        _clear_auth_cookies(response)
+        return response
+
+
+class PasswordResetRequestView(APIView):
+    """Send a time-limited password reset link. Always returns 200 to prevent account enumeration."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "password_reset"
+
+    def post(self, request):
+        s = PasswordResetRequestSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        email = s.validated_data["email"]
+        user = User.objects.filter(email__iexact=email, is_active=True).first()
+        if user and user.has_usable_password():
+            uid = urlsafe_base64_encode(force_bytes(user.pk))
+            token = default_token_generator.make_token(user)
+            reset_url = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password/{uid}/{token}"
+            send_password_reset(user, reset_url)
+        return Response({"detail": "If an account with that email exists, we've sent a password reset link."})
+
+
+class PasswordResetValidateView(APIView):
+    """Check whether a reset link is still valid before showing the new-password form."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "password_reset_confirm"
+
+    def post(self, request):
+        s = PasswordResetTokenSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        return Response({"valid": True})
+
+
+class PasswordResetConfirmView(APIView):
+    """Set a new password using a valid reset token and revoke all existing refresh sessions."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "password_reset_confirm"
+
+    def post(self, request):
+        s = PasswordResetConfirmSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        user = s.validated_data["user"]
+        user.set_password(s.validated_data["new_password"])
+        user.save()
+        for ot in OutstandingToken.objects.filter(user=user):
+            BlacklistedToken.objects.get_or_create(token=ot)
+        send_password_changed(user)
+        response = Response({"detail": "Your password has been reset. You can now sign in with your new password."})
         _clear_auth_cookies(response)
         return response
 

@@ -28,3 +28,24 @@ def send_welcome(user):
         f"and message our team from your portal:\n{settings.FRONTEND_URL}/portal\n\n- Digital Solutions",
         user.email,
     )
+
+
+def send_password_reset(user, reset_url):
+    notify(
+        "Reset your Digital Solutions password",
+        f"Hi {user.first_name or 'there'},\n\nWe received a request to reset your password. "
+        f"Use the link below to choose a new one (it expires in 1 hour):\n{reset_url}\n\n"
+        f"If you did not request this, you can safely ignore this email — your password will not change.\n\n"
+        f"- Digital Solutions",
+        user.email,
+    )
+
+
+def send_password_changed(user):
+    notify(
+        "Your Digital Solutions password was changed",
+        f"Hi {user.first_name or 'there'},\n\nYour password was just reset. You have been signed out of all devices "
+        f"and can sign in again at:\n{settings.FRONTEND_URL.rstrip('/')}/login\n\n"
+        f"If you did not make this change, please contact us immediately.\n\n- Digital Solutions",
+        user.email,
+    )

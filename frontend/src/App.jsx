@@ -14,10 +14,13 @@ import Contact from "./pages/Contact";
 import NotFound from "./pages/NotFound";
 import Login from "./pages/auth/Login";
 import Register from "./pages/auth/Register";
+import ForgotPassword from "./pages/auth/ForgotPassword";
+import ResetPassword from "./pages/auth/ResetPassword";
 import PortalLayout from "./pages/portal/PortalLayout";
 import Requests from "./pages/portal/Requests";
 import NewRequest from "./pages/portal/NewRequest";
 import RequestDetail from "./pages/portal/RequestDetail";
+import PortalPayments from "./pages/portal/Payments";
 import Profile from "./pages/portal/Profile";
 
 const AdminApp = lazy(() => import("./admin/AdminApp"));
@@ -27,6 +30,8 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password/:uid/:token" element={<ResetPassword />} />
       <Route element={<Layout />}>
         <Route index element={<Home />} />
         <Route path="about" element={<About />} />
@@ -41,6 +46,7 @@ export default function App() {
             <Route index element={<Requests />} />
             <Route path="new" element={<NewRequest />} />
             <Route path="requests/:id" element={<RequestDetail />} />
+            <Route path="payments" element={<PortalPayments />} />
             <Route path="profile" element={<Profile />} />
           </Route>
         </Route>
