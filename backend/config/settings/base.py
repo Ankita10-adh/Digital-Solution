@@ -174,7 +174,8 @@ SIMPLE_JWT = {
 }
 ACCESS_COOKIE = "ds_access"
 REFRESH_COOKIE = "ds_refresh"
-COOKIE_SAMESITE = env("COOKIE_SAMESITE", default="Lax")
+_samesite = (env("COOKIE_SAMESITE", default="Lax") or "Lax").strip().strip("\"'").lower()
+COOKIE_SAMESITE = _samesite.capitalize() if _samesite in ("lax", "strict", "none") else "Lax"
 COOKIE_SECURE = not DEBUG
 PASSWORD_RESET_TIMEOUT = 3600  # 1 hour
 
