@@ -1,6 +1,8 @@
 import axios from "axios";
 
-const baseURL = (import.meta.env.VITE_API_URL || "/api").replace(/\/+$/, "");
+const rawBase = (import.meta.env.VITE_API_URL || "/api").trim().replace(/\/+$/, "");
+// Guard against an absolute host URL configured without /api (e.g. https://xxx.onrender.com)
+const baseURL = /^https?:\/\//i.test(rawBase) && !/\/api$/i.test(rawBase) ? `${rawBase}/api` : rawBase;
 export const api = axios.create({ baseURL, withCredentials: true });
 
 // --- CSRF: the API sets a cookie and returns a token we echo back on writes ---

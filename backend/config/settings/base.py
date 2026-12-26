@@ -9,7 +9,7 @@ environ.Env.read_env(BASE_DIR / ".env")
 
 SECRET_KEY = env("SECRET_KEY", default="insecure-dev-key-change-me-0123456789-abcdefghij")
 DEBUG = env.bool("DEBUG", default=False)
-ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
+ALLOWED_HOSTS = [h.strip().strip("\"'") for h in env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"]) if h.strip().strip("\"'")]
 ADMIN_URL = env("ADMIN_URL", default="manage-ds/")
 
 INSTALLED_APPS = [
@@ -71,12 +71,18 @@ TEMPLATES = [
 ]
 
 # --- Database: works with Neon PostgreSQL, any DATABASE_URL, or local SQLite ---
-_db_config = env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}")
+_raw_db_url = (env("DATABASE_URL", default="") or "").strip().strip("\"'")
+if _raw_db_url.lower().startswith("psql "):
+    raise RuntimeError(
+        "DATABASE_URL starts with 'psql '. Paste ONLY the connection URI (postgresql://...) with no 'psql ' prefix or quotes."
+    )
+_db_config = env.db_url_config(_raw_db_url) if _raw_db_url else env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}")
 _db_host = _db_config.get("HOST", "") or ""
 _is_neon = _db_host.endswith(".neon.tech")
 _is_pooler = "-pooler." in _db_host
 if _is_neon:
     _db_config.setdefault("OPTIONS", {}).setdefault("sslmode", "require")
+    _db_config["OPTIONS"].setdefault("connect_timeout", 10)
 if _is_pooler:
     _db_config["DISABLE_SERVER_SIDE_CURSORS"] = True
 _db_config["CONN_MAX_AGE"] = env.int("CONN_MAX_AGE", default=0 if _is_pooler else 60)
@@ -133,10 +139,19 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 MAX_IMAGE_SIZE_MB = 5
 
 # --- CORS / CSRF ---
-FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173").strip().rstrip("/")
-CORS_ALLOWED_ORIGINS = [o.strip().rstrip("/") for o in env.list("CORS_ALLOWED_ORIGINS", default=[FRONTEND_URL]) if o.strip()]
+def _clean_origins(raw_list, fallback):
+    cleaned = [o.strip().strip("\"'").rstrip("/") for o in raw_list if o.strip().strip("\"'")]
+    return cleaned or [fallback]
+
+
+FRONTEND_URL = (env("FRONTEND_URL", default="http://localhost:5173") or "http://localhost:5173").strip().strip("\"'").rstrip("/")
+CORS_ALLOWED_ORIGINS = _clean_origins(env.list("CORS_ALLOWED_ORIGINS", default=[FRONTEND_URL]), FRONTEND_URL)
+if FRONTEND_URL and FRONTEND_URL not in CORS_ALLOWED_ORIGINS:
+    CORS_ALLOWED_ORIGINS.append(FRONTEND_URL)
 CORS_ALLOW_CREDENTIALS = True
-CSRF_TRUSTED_ORIGINS = [o.strip().rstrip("/") for o in env.list("CSRF_TRUSTED_ORIGINS", default=[FRONTEND_URL]) if o.strip()]
+CSRF_TRUSTED_ORIGINS = _clean_origins(env.list("CSRF_TRUSTED_ORIGINS", default=[FRONTEND_URL]), FRONTEND_URL)
+if FRONTEND_URL and FRONTEND_URL not in CSRF_TRUSTED_ORIGINS:
+    CSRF_TRUSTED_ORIGINS.append(FRONTEND_URL)
 
 # --- DRF ---
 REST_FRAMEWORK = {

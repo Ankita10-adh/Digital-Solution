@@ -16,12 +16,8 @@
   ],
   "rewrites": [
     {
-      "source": "/api/:path*/",
-      "destination": "https://digital-solutions-backend-6ms3.onrender.com/api/:path*/"
-    },
-    {
       "source": "/api/:path*",
-      "destination": "https://digital-solutions-backend-6ms3.onrender.com/api/:path*/"
+      "destination": "https://digital-solutions-backend-6ms3.onrender.com/api/:path*"
     },
     {
       "source": "/media/:path*",

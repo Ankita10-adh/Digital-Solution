@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, JsonResponse
 from django.urls import include, path, re_path
 from django.views.static import serve as serve_media
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
@@ -83,10 +83,12 @@ if settings.DEBUG:
 
 
 def spa(request, *args, **kwargs):
-    """Hands every non-API URL to React (client-side routing). Only active once the React build is present."""
+    """Hands every non-API URL to React when built together; returns API status JSON on split hosting."""
     index = settings.FRONTEND_DIST / "index.html"
     if not index.exists():
-        raise Http404("Frontend build not found. In development run the Vite dev server instead.")
+        if request.path == "/":
+            return JsonResponse({"service": "Digital Solutions API", "status": "ok", "health": "/api/health/"})
+        raise Http404("Frontend is hosted separately (e.g. on Vercel). API endpoints live under /api/.")
     return FileResponse(open(index, "rb"), content_type="text/html")
 
 
