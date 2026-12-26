@@ -161,15 +161,18 @@ export default function Home() {
       </section>
 
       {/* ---------- Why us ---------- */}
-      <section className="bg-sun py-20 sm:py-24">
-        <div className="wrap">
-          <h2 className="section-title max-w-2xl">Why businesses choose us</h2>
-          <div className="mt-12 grid gap-8 md:grid-cols-3">
+      <section className="relative overflow-hidden border-y border-moss/15 bg-gradient-to-br from-[#E3EEE9] via-[#EDF3EF] to-[#DCE8E2] py-20 sm:py-24">
+        <div className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-moss/10 blur-3xl" aria-hidden />
+        <div className="pointer-events-none absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-night/5 blur-3xl" aria-hidden />
+        <div className="wrap relative">
+          <p className="font-display text-sm font-bold uppercase tracking-wide text-moss">Our promise</p>
+          <h2 className="section-title mt-2 max-w-2xl">Why businesses choose us</h2>
+          <div className="mt-12 grid gap-6 md:grid-cols-3">
             {WHY.map(([t, d]) => (
-              <div key={t} className="border-t-2 border-night pt-5">
-                <span className="grid h-8 w-8 place-items-center rounded-full bg-night text-sun"><Check className="h-4 w-4" /></span>
-                <h3 className="mt-4 text-2xl font-bold">{t}</h3>
-                <p className="mt-2 text-night/80">{d}</p>
+              <div key={t} className="rounded-2xl border border-night/10 bg-white/80 p-7 shadow-sm backdrop-blur-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-moss/30 hover:shadow-md">
+                <span className="grid h-9 w-9 place-items-center rounded-full bg-moss text-paper shadow-sm"><Check className="h-4 w-4" /></span>
+                <h3 className="mt-5 text-2xl font-bold text-night">{t}</h3>
+                <p className="mt-2 text-stone">{d}</p>
               </div>
             ))}
           </div>
@@ -203,16 +206,19 @@ export default function Home() {
       )}
 
       {/* ---------- Call to action ---------- */}
-      <section className="bg-ember">
-        <Dhaka height={14} colors={["#0B2623", "#FFC857", "#F1F4EA"]} />
-        <div className="wrap flex flex-wrap items-center justify-between gap-8 py-16">
+      <section className="dark-section relative overflow-hidden bg-gradient-to-br from-[#0F3D37] via-[#134E44] to-[#0B2A26]">
+        <div className="pointer-events-none absolute -right-28 -top-28 h-80 w-80 rounded-full bg-moss/40 blur-3xl" aria-hidden />
+        <div className="pointer-events-none absolute -bottom-24 left-1/4 h-64 w-64 rounded-full bg-ember/15 blur-3xl" aria-hidden />
+        <Dhaka height={14} colors={["#17695A", "#FFC857", "#F1F4EA"]} />
+        <div className="wrap relative flex flex-wrap items-center justify-between gap-8 py-16 sm:py-20">
           <div>
-            <h2 className="max-w-xl text-4xl font-extrabold text-night sm:text-5xl">Ready to build something that works?</h2>
-            <p className="mt-3 max-w-lg text-night/80">Create a free account, tell us what you need and track your quote and progress online.</p>
+            <p className="font-display text-sm font-bold uppercase tracking-wide text-sun">Start today</p>
+            <h2 className="mt-2 max-w-xl text-4xl font-extrabold text-paper sm:text-5xl">Ready to build something that works?</h2>
+            <p className="mt-3 max-w-lg text-paper/75">Create a free account, tell us what you need and track your quote and progress online.</p>
           </div>
           <div className="flex flex-wrap gap-3">
-            <Link to="/portal/new" className="btn btn-dark">Request a quote</Link>
-            <Link to="/contact" className="btn btn-line text-night">Talk to us first</Link>
+            <Link to="/portal/new" className="btn btn-primary">Request a quote <ArrowRight className="h-4 w-4" /></Link>
+            <Link to="/contact" className="btn btn-line-light">Talk to us first</Link>
           </div>
         </div>
       </section>
