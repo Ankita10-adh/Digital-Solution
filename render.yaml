@@ -27,10 +27,10 @@ services:
         sync: false
       - key: CSRF_TRUSTED_ORIGINS
         sync: false
-      # Cross-site cookies (Vercel -> Render) require SameSite=None over HTTPS.
-      # If you proxy /api/* through Vercel rewrites (same-origin), change this to Lax.
+      # Use "Lax" when proxying /api/* through frontend/vercel.json (same-origin).
+      # Only change to "None" if the browser calls Render directly from Vercel (cross-site).
       - key: COOKIE_SAMESITE
-        value: "None"
+        value: Lax
       - key: ADMIN_URL
         value: manage-ds-change-me/
       # First admin account (created on first start if none exists).
